@@ -1,7 +1,8 @@
 """Entry point: run the Adult income pipeline step by step from the command line."""
 
 import argparse
-from model_pipeline import prepare_data, train_model, evaluate_model, save_model, load_model
+
+from model_pipeline import evaluate_model, load_model, prepare_data, save_model, train_model
 
 
 def main():

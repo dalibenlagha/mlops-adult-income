@@ -5,3 +5,5 @@ mlruns/
 mlflow.db
 .pytest_cache/
 confusion_matrix.png
+prefect_server.log
+mlflow_ui.log

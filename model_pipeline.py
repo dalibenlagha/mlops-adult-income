@@ -34,6 +34,11 @@ COLUMNS = [
 CAT_COLS = ["workclass", "occupation", "relationship", "race", "sex", "native-country"]
 MARRIED = ["Married-civ-spouse", "Married-AF-spouse"]
 
+# ---------- MLflow configuration (Atelier 5) ----------
+MLFLOW_TRACKING_URI = "sqlite:///mlflow.db"  # backend store: runs, params, metrics, versions
+MLFLOW_EXPERIMENT = "adult-income"  # experiment that groups all runs
+REGISTERED_MODEL_NAME = "adult-income-model"  # name in the Model Registry
+
 
 def load_data(train_path="adult.data", test_path="adult.test"):
     """Read the raw train and test files and add the column names."""
@@ -132,3 +137,50 @@ def save_model(model, path="model.joblib"):
 def load_model(path="model.joblib"):
     """Load a saved model."""
     return joblib.load(path)
+
+
+# ---------- MLflow functions (Atelier 5) ----------
+def setup_mlflow():
+    """Point MLflow to the SQLite backend and select the experiment."""
+    import mlflow
+
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    mlflow.set_experiment(MLFLOW_EXPERIMENT)
+
+
+def save_confusion_matrix(model, X_test, y_test, path="confusion_matrix.png"):
+    """Save the confusion matrix as an image (logged in MLflow as an artifact)."""
+    import matplotlib
+
+    matplotlib.use("Agg")  # no screen needed
+    import matplotlib.pyplot as plt
+    from sklearn.metrics import ConfusionMatrixDisplay
+
+    ConfusionMatrixDisplay.from_estimator(model, X_test, y_test, display_labels=["<=50K", ">50K"])
+    plt.title("Confusion matrix - Random Forest")
+    plt.savefig(path, bbox_inches="tight")
+    plt.close()
+    return path
+
+
+def log_to_mlflow(model, metrics, X_test, y_test):
+    """Track one run in MLflow: hyperparameters, metrics, artifact and a new model version."""
+    import mlflow
+    import mlflow.sklearn
+
+    setup_mlflow()
+    with mlflow.start_run() as run:
+        params = model.get_params()
+        for name in ["n_estimators", "max_depth", "class_weight"]:
+            mlflow.log_param(name, params[name])  # hyperparameters
+        for name, value in metrics.items():
+            mlflow.log_metric(name, value)  # accuracy, precision, recall, f1, roc_auc
+        mlflow.log_artifact(save_confusion_matrix(model, X_test, y_test))  # artifact file
+        mlflow.sklearn.log_model(  # model + new version in the Model Registry
+            model,
+            name="model",
+            registered_model_name=REGISTERED_MODEL_NAME,
+            skops_trusted_types=["sklearn.tree._tree.Tree"],  # our own model, safe to save
+        )
+    print(f"MLflow run {run.info.run_id} logged -> see it with: mlflow ui")
+    return run.info.run_id

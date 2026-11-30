@@ -15,8 +15,7 @@ from prefect import flow, task
 from prefect.cache_policies import NO_CACHE
 
 from main import evaluate_model, load_model, prepare_data, save_model, train_model
-
-MLFLOW_DB = "sqlite:///mlflow.db"  # where MLflow stores runs + model versions
+from model_pipeline import log_to_mlflow
 
 # Only our project files are formatted / checked (not venv/)
 PROJECT_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
@@ -114,41 +113,10 @@ def predict_task(model, X_test, n=5):
     return labels
 
 
-def save_confusion_matrix(model, X_test, y_test, path="confusion_matrix.png"):
-    """Save the confusion matrix as an image (logged in MLflow as an artifact)."""
-    import matplotlib
-
-    matplotlib.use("Agg")  # no screen needed
-    import matplotlib.pyplot as plt
-    from sklearn.metrics import ConfusionMatrixDisplay
-
-    ConfusionMatrixDisplay.from_estimator(model, X_test, y_test, display_labels=["<=50K", ">50K"])
-    plt.title("Confusion matrix - Random Forest")
-    plt.savefig(path, bbox_inches="tight")
-    plt.close()
-    return path
-
-
 @task(name="Suivi MLflow (tracabilite)", cache_policy=NO_CACHE)
 def mlflow_task(model, metrics, X_test, y_test):
-    """Record this run in MLflow: parameters, metrics and a new model version."""
-    import mlflow
-    import mlflow.sklearn
-
-    mlflow.set_tracking_uri(MLFLOW_DB)
-    mlflow.set_experiment("adult-income")
-    with mlflow.start_run() as run_info:
-        params = model.get_params()
-        mlflow.log_params({k: params[k] for k in ["n_estimators", "max_depth", "class_weight"]})
-        mlflow.log_metrics(metrics)
-        mlflow.log_artifact(save_confusion_matrix(model, X_test, y_test))  # plot as artifact
-        mlflow.sklearn.log_model(
-            model,
-            name="model",
-            registered_model_name="adult-income-model",  # creates version 1, 2, 3...
-            skops_trusted_types=["sklearn.tree._tree.Tree"],  # our own model, safe to save
-        )
-    print(f"MLflow run {run_info.info.run_id} logged -> see it with: mlflow ui")
+    """Record this run in MLflow (code in model_pipeline.py)."""
+    return log_to_mlflow(model, metrics, X_test, y_test)
 
 
 # ---------- Flows ----------
