@@ -33,3 +33,15 @@ git status                                                 see what changed
 git add . && git commit -m "message"                       save a version
 git push                                                   send to GitHub
 git pull                                                   get latest from GitHub
+
+
++++++
+Check	You have	Adding	What it catches that the first one can't
+
+Format	Black (layout)	isort	Black doesn't sort or group import lines
+Quality	Flake8 (style, unused code)	MyPy	Type errors, e.g. passing a string where a number is expected. Flake8 never checks types
+Security	Bandit (your code)	pip-audit	Known vulnerabilities in your libraries (pandas, fastapi…). Bandit never looks at them
+Tests	Pytest (pass/fail)	pytest-cov	How much of your code the tests actually run (coverage %)
+
+
+
