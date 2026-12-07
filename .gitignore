@@ -8,3 +8,4 @@ confusion_matrix.png
 prefect_server.log
 mlflow_ui.log
 fastapi.log
+.coverage
