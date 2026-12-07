@@ -184,7 +184,8 @@ def log_to_mlflow(model, metrics, X_test, y_test):
         )
     print(f"MLflow run {run.info.run_id} logged -> see it with: mlflow ui")
     return run.info.run_id
-    
+
+
 def export_registered_model(path="model.joblib"):
     """Copy the latest model version from the MLflow Registry to a joblib file (for Docker)."""
     import mlflow

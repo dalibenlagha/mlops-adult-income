@@ -1,0 +1,14 @@
+name: adult-income
+
+# Environment used by "mlflow run" (with --env-manager virtualenv)
+python_env: python_env.yaml
+
+entry_points:
+  main:
+    parameters:
+      n_estimators: {type: int, default: 200}
+      max_depth: {type: int, default: 15}
+      balanced: {type: str, default: "false"}
+    command: >-
+      python train.py --n-estimators {n_estimators} --max-depth {max_depth}
+      --balanced {balanced}
