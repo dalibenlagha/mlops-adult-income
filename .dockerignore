@@ -1,0 +1,13 @@
+venv/
+.git/
+__pycache__/
+.pytest_cache/
+tests/
+mlruns/
+mlflow.db
+*.log
+*.png
+*.ipynb
+.coverage
+adult.data
+adult.test

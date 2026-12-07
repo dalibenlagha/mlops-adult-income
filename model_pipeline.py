@@ -97,11 +97,11 @@ def prepare_data(train_path="adult.data", test_path="adult.test"):
     return X_train, X_test, y_train, y_test
 
 
-def train_model(X_train, y_train, balanced=False):
-    """Train the final model of the project: Random Forest (200 trees, depth 15)."""
+def train_model(X_train, y_train, balanced=False, n_estimators=200, max_depth=15):
+    """Train the final model of the project: Random Forest (default: 200 trees, depth 15)."""
     model = RandomForestClassifier(
-        n_estimators=200,
-        max_depth=15,
+        n_estimators=n_estimators,
+        max_depth=max_depth,
         random_state=42,
         n_jobs=-1,
         class_weight="balanced" if balanced else None,
@@ -184,3 +184,16 @@ def log_to_mlflow(model, metrics, X_test, y_test):
         )
     print(f"MLflow run {run.info.run_id} logged -> see it with: mlflow ui")
     return run.info.run_id
+    
+def export_registered_model(path="model.joblib"):
+    """Copy the latest model version from the MLflow Registry to a joblib file (for Docker)."""
+    import mlflow
+    import mlflow.sklearn
+
+    setup_mlflow()
+    versions = mlflow.MlflowClient().search_model_versions(f"name='{REGISTERED_MODEL_NAME}'")
+    latest = max(int(v.version) for v in versions)
+    model = mlflow.sklearn.load_model(f"models:/{REGISTERED_MODEL_NAME}/{latest}")
+    joblib.dump(model, path)
+    print(f"MLflow model '{REGISTERED_MODEL_NAME}' version {latest} exported to {path}")
+    return latest

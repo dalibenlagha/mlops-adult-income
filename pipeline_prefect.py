@@ -5,20 +5,30 @@ Usage:
     python pipeline_prefect.py --flow train      # prepare + train + save (alias: entrainement)
     python pipeline_prefect.py --flow evaluate   # load + evaluate + predict
     python pipeline_prefect.py --flow code       # format + quality + security + tests
+    python pipeline_prefect.py --flow cd         # MLflow model -> docker build -> push -> run
+    python pipeline_prefect.py --flow full       # all (CI) then cd (CD)
 """
 
 import argparse
 import subprocess  # nosec B404
 import sys
+import time
+import urllib.request
 
 from prefect import flow, task
 from prefect.cache_policies import NO_CACHE
 
 from main import evaluate_model, load_model, prepare_data, save_model, train_model
-from model_pipeline import log_to_mlflow
+from model_pipeline import export_registered_model, log_to_mlflow
 
 # Only our project files are formatted / checked (not venv/)
 PROJECT_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
+
+# Docker (Atelier 6)
+IMAGE = "mohamedali_benlagha_4dasi7_mlops"  # local image name required by the atelier
+HUB_IMAGE = f"dalibenlagha/{IMAGE}:latest"  # same image, named for Docker Hub
+CONTAINER = "adult-api"  # name of the running API container
+API_URL = "http://127.0.0.1:8000/"
 
 
 def run(cmd, blocking=True):
@@ -37,6 +47,16 @@ def run(cmd, blocking=True):
         if blocking:
             raise RuntimeError(f"{cmd[0]} failed (exit code {result.returncode})")
         print(f"WARNING: {cmd[0]} reported issues (not blocking)")
+
+
+def docker(*args):
+    """Run a docker command, show its output, stop the pipeline if it fails."""
+    print("$ docker", " ".join(args))
+    result = subprocess.run(["docker", *args], capture_output=True, text=True)  # nosec B603 B607
+    output = (result.stdout + result.stderr).strip()
+    print(output[-3000:])  # last lines only (build/push logs are long)
+    if result.returncode != 0:
+        raise RuntimeError(f"docker {args[0]} failed (exit code {result.returncode})")
 
 
 # ---------- Tasks: get project + install ----------
@@ -119,6 +139,42 @@ def mlflow_task(model, metrics, X_test, y_test):
     return log_to_mlflow(model, metrics, X_test, y_test)
 
 
+# ---------- Tasks: Docker / CD (Atelier 6) ----------
+@task(name="Export du modele MLflow", cache_policy=NO_CACHE)
+def export_model_task():
+    """Latest version from the MLflow Registry -> model.joblib (copied into the image)."""
+    return export_registered_model()
+
+
+@task(name="Docker build")
+def docker_build():
+    docker("build", "-t", IMAGE, ".")
+
+
+@task(name="Docker push (Docker Hub)", retries=3, retry_delay_seconds=10)
+def docker_push():
+    """retries=3: a slow connection can time out, Prefect retries automatically."""
+    docker("tag", IMAGE, HUB_IMAGE)
+    docker("push", HUB_IMAGE)
+
+
+@task(name="Docker run (deploiement)")
+def docker_run():
+    """Replace the old API container with the new one, then check that it answers."""
+    # free port 8000 (API started by start_ui.sh), then remove the old container (ok if none)
+    subprocess.run(["pkill", "-f", "uvicorn app:app"], capture_output=True)  # nosec B603 B607
+    subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)  # nosec B603 B607
+    docker("run", "-d", "-p", "8000:8000", "--name", CONTAINER, IMAGE)
+    for _ in range(30):  # wait up to 30 s for the API to start
+        try:
+            with urllib.request.urlopen(API_URL) as response:  # nosec B310
+                print(f"API is up at {API_URL}docs -> {response.read().decode()}")
+                return
+        except OSError:
+            time.sleep(1)
+    raise RuntimeError("The API container did not answer")
+
+
 # ---------- Flows ----------
 @flow(name="code", log_prints=True)
 def code_flow():
@@ -159,12 +215,29 @@ def all_flow():
     return metrics
 
 
+@flow(name="cd", log_prints=True)
+def cd_flow():
+    version = export_model_task()
+    docker_build()
+    docker_push()
+    docker_run()
+    print(f"Deployed: MLflow model version {version} -> {HUB_IMAGE}")
+
+
+@flow(name="full", log_prints=True)
+def full_flow():
+    all_flow()  # CI: checks + train + evaluate + MLflow
+    cd_flow()  # CD: build + push + deploy
+
+
 FLOWS = {
     "all": all_flow,
     "train": train_flow,
     "entrainement": train_flow,
     "evaluate": evaluate_flow,
     "code": code_flow,
+    "cd": cd_flow,
+    "full": full_flow,
 }
 
 if __name__ == "__main__":
